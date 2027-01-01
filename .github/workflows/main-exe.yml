@@ -7,6 +7,10 @@ on:
         description: "Release 版本标签（例如 v0.3.2）"
         type: string
         default: "v0.3.1"
+      publish_release:
+        description: "构建后同时发布 GitHub Release"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -46,6 +50,8 @@ jobs:
           git apply ../web/public/giflow-color-adjust.patch
           git apply --check ../web/public/giflow-windows-build.patch
           git apply ../web/public/giflow-windows-build.patch
+          git apply --check ../web/public/giflow-desktop-fixes.patch
+          git apply ../web/public/giflow-desktop-fixes.patch
 
       - name: Install & build giflow.exe
         shell: bash
@@ -62,6 +68,7 @@ jobs:
           path: desktop/src-tauri/target/release/giflow.exe
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
@@ -70,3 +77,4 @@ jobs:
           files: |
             desktop/src-tauri/target/release/giflow.exe
             web/public/giflow-color-adjust.patch
+            web/public/giflow-desktop-fixes.patch

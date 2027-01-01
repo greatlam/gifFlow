@@ -53,6 +53,7 @@ export default function VideoPreview({
   const [outInput, setOutInput] = useState(formatTimecode(outPointSeconds));
   const [dragging, setDragging] = useState<"in" | "out" | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(false);
+  const [canvasReady, setCanvasReady] = useState(false);
   const hasColorAdjust = !isDefaultColor(color);
   const useHslCanvas = hasHslAdjust(color);
   const matrixValues = buildSvgColorMatrix(color);
@@ -71,6 +72,7 @@ export default function VideoPreview({
   useEffect(() => {
     setPlaying(false);
     setCurrentTime(0);
+    setCanvasReady(false);
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
     }
@@ -78,14 +80,18 @@ export default function VideoPreview({
 
   // Real-time canvas preview when any 8-color HSL band is adjusted
   useEffect(() => {
-    if (!video || !useHslCanvas || compareOriginal) return;
+    if (!video || !useHslCanvas || compareOriginal) {
+      if (!useHslCanvas || compareOriginal) setCanvasReady(false);
+      return;
+    }
     let rafId = 0;
     let cancelled = false;
+    let hasRendered = false;
 
     const renderFrame = () => {
       const v = videoRef.current;
       const c = canvasRef.current;
-      if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return;
+      if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return false;
       const maxW = 640;
       const scale = Math.min(1, maxW / v.videoWidth);
       const w = Math.max(1, Math.round(v.videoWidth * scale));
@@ -95,26 +101,25 @@ export default function VideoPreview({
         c.height = h;
       }
       const ctx = c.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
+      if (!ctx) return false;
       ctx.drawImage(v, 0, 0, w, h);
       const img = ctx.getImageData(0, 0, w, h);
       applyColorToImageData(img.data, color);
       ctx.putImageData(img, 0, 0);
+      setCanvasReady(true);
+      return true;
     };
 
     const tick = () => {
       if (cancelled) return;
-      renderFrame();
-      if (playing) {
+      hasRendered = renderFrame() || hasRendered;
+      if (playing || !hasRendered) {
         rafId = requestAnimationFrame(tick);
       }
     };
 
     const v = videoRef.current;
-    renderFrame();
-    if (playing) {
-      rafId = requestAnimationFrame(tick);
-    }
+    tick();
     const onSeekOrData = () => renderFrame();
     v?.addEventListener("seeked", onSeekOrData);
     v?.addEventListener("loadeddata", onSeekOrData);
@@ -232,7 +237,7 @@ export default function VideoPreview({
                   hasColorAdjust && !useHslCanvas && !compareOriginal
                     ? "url(#giflow-color-filter)"
                     : undefined,
-                opacity: useHslCanvas && !compareOriginal ? 0 : 1,
+                opacity: useHslCanvas && canvasReady && !compareOriginal ? 0 : 1,
               }}
             />
             {useHslCanvas && !compareOriginal && (
@@ -240,6 +245,7 @@ export default function VideoPreview({
                 ref={canvasRef}
                 onClick={togglePlay}
                 className="absolute inset-0 h-full w-full cursor-pointer object-contain"
+                style={{ opacity: canvasReady ? 1 : 0 }}
               />
             )}
             {hasColorAdjust && (

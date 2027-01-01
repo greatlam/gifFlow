@@ -498,7 +498,6 @@ export default function App() {
   const handleStartConversion = useCallback(async () => {
     if (videos.length === 0 || isConverting) return;
     setIsConverting(true);
-    setActivePage("queue");
 
     const jobs = videos.map((v) => {
       const sizeIntent = applySizeToAll ? sharedSize : pickSizeIntent(v.params);

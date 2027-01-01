@@ -1,0 +1,143 @@
+diff --git a/src/components/ColorAdjustPanel.tsx b/src/components/ColorAdjustPanel.tsx
+index a91287b..ba3ca3f 100644
+--- a/src/components/ColorAdjustPanel.tsx
++++ b/src/components/ColorAdjustPanel.tsx
+@@ -155,7 +155,7 @@ export default function ColorAdjustPanel({ color, onChange }: ColorAdjustPanelPr
+           </div>
+         </div>
+ 
+-        <div className="flex items-center gap-1.5">
++        <div className="flex flex-wrap items-center gap-1.5">
+           <button
+             type="button"
+             onClick={() => setShowHsl((v) => !v)}
+diff --git a/src/components/VideoPreview.tsx b/src/components/VideoPreview.tsx
+index 96e276f..8d05d1d 100644
+--- a/src/components/VideoPreview.tsx
++++ b/src/components/VideoPreview.tsx
+@@ -66,39 +66,48 @@ export default function VideoPreview({
+ 
+   const [zoomLevel, setZoomLevel] = useState(1);
+   const [compareOriginal, setCompareOriginal] = useState(false);
++  const [canvasReady, setCanvasReady] = useState(false);
+   const hasColorAdjust = !isDefaultColor(color);
+   const useHslCanvas = hasHslAdjust(color);
+   const colorMatrixValues = color ? buildSvgColorMatrix(color) : "";
+   const videoSrc = videoPath ? (() => { try { return convertFileSrc(videoPath); } catch { return ""; } })() : "";
+ 
++  useEffect(() => {
++    setCanvasReady(false);
++  }, [videoSrc]);
+ 
+   useEffect(() => {
+-    if (!videoSrc || !color || !useHslCanvas || compareOriginal) return;
++    if (!videoSrc || !color || !useHslCanvas || compareOriginal) {
++      if (!useHslCanvas || compareOriginal) setCanvasReady(false);
++      return;
++    }
+     let rafId = 0;
+     let cancelled = false;
++    let hasRendered = false;
+     const render = () => {
+       const v = videoRef.current;
+       const c = canvasRef.current;
+-      if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return;
++      if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return false;
+       const scale = Math.min(1, 640 / v.videoWidth);
+       const w = Math.max(1, Math.round(v.videoWidth * scale));
+       const h = Math.max(1, Math.round(v.videoHeight * scale));
+       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+       const ctx = c.getContext("2d", { willReadFrequently: true });
+-      if (!ctx) return;
++      if (!ctx) return false;
+       ctx.drawImage(v, 0, 0, w, h);
+       const img = ctx.getImageData(0, 0, w, h);
+       applyColorToImageData(img.data, color);
+       ctx.putImageData(img, 0, 0);
++      setCanvasReady(true);
++      return true;
+     };
+     const tick = () => {
+       if (cancelled) return;
+-      render();
+-      if (playing) rafId = requestAnimationFrame(tick);
++      hasRendered = render() || hasRendered;
++      if (playing || !hasRendered) rafId = requestAnimationFrame(tick);
+     };
+     const v = videoRef.current;
+-    render();
+-    if (playing) rafId = requestAnimationFrame(tick);
++    tick();
+     v?.addEventListener("seeked", render);
+     v?.addEventListener("loadeddata", render);
+     return () => {
+@@ -468,7 +477,7 @@ export default function VideoPreview({
+             className="h-full w-full object-contain object-center"
+             style={{
+               filter: hasColorAdjust && !useHslCanvas && !compareOriginal ? "url(#giflow-color-filter)" : undefined,
+-              opacity: useHslCanvas && !compareOriginal ? 0 : 1,
++              opacity: useHslCanvas && canvasReady && !compareOriginal ? 0 : 1,
+             }}
+             muted={muted}
+             playsInline
+@@ -481,7 +490,11 @@ export default function VideoPreview({
+             onTimeUpdate={handleTimeUpdate}
+           />
+           {useHslCanvas && !compareOriginal && (
+-            <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full object-contain object-center" />
++            <canvas
++              ref={canvasRef}
++              className="pointer-events-none absolute inset-0 h-full w-full object-contain object-center"
++              style={{ opacity: canvasReady ? 1 : 0 }}
++            />
+           )}
+           {hasColorAdjust && (
+             <button
+diff --git a/src/pages/ConvertPage.tsx b/src/pages/ConvertPage.tsx
+index c8a34c3..21e6d95 100644
+--- a/src/pages/ConvertPage.tsx
++++ b/src/pages/ConvertPage.tsx
+@@ -8,7 +8,6 @@ import {
+   usePendingVideosStore,
+-  useCurrentPageStore,
+   useTasksStore,
+   useAppSettingsStore,
+   persistTasks,
+ } from "../stores";
+@@ -79,10 +79,8 @@ function buildPayloadParams(
+ export default function ConvertPage() {
+   const { t } = useTranslation();
+   const videos = usePendingVideosStore((s) => s.videos);
+-  const clearPending = usePendingVideosStore((s) => s.clear);
+   const setWarning = usePendingVideosStore((s) => s.setWarning);
+   const updateVideoParams = usePendingVideosStore((s) => s.updateVideoParams);
+-  const setPage = useCurrentPageStore((s) => s.setPage);
+   const addTasks = useTasksStore((s) => s.addTasks);
+   const updateTask = useTasksStore((s) => s.updateTask);
+   const settingsLoaded = useAppSettingsStore((s) => s.loaded);
+@@ -542,8 +540,6 @@ export default function ConvertPage() {
+       addTasks(tasks);
+       await persistTasks();
+       await invoke("start_conversion", { tasks: payload });
+-      clearPending();
+-      setPage("queue");
+     } catch (e) {
+       logger.error("start_conversion failed", e);
+       const msg = e instanceof Error ? e.message : String(e);
+@@ -555,7 +551,6 @@ export default function ConvertPage() {
+         });
+       }
+       void persistTasks();
+-      setPage("queue");
+     }
+   }, [
+     videos,
+@@ -567,8 +562,6 @@ export default function ConvertPage() {
+     defaultOutputFormat,
+     addTasks,
+     updateTask,
+-    clearPending,
+-    setPage,
+     t,
+   ]);
+ 
