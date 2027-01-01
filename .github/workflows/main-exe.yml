@@ -1,0 +1,71 @@
+name: Build & Release giflow.exe
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release 版本标签（例如 v0.3.2）"
+        type: string
+        default: "v0.3.2"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout gifFlow (patches)
+        uses: actions/checkout@v4
+        with:
+          path: web
+
+      - name: Checkout greatlam/giflow (desktop source)
+        uses: actions/checkout@v4
+        with:
+          repository: greatlam/giflow
+          path: desktop
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Apply color adjust patch & prepare config
+        shell: bash
+        run: |
+          cd desktop
+          if [ -f "../web/public/giflow-color-adjust.patch" ]; then
+            git apply --check ../web/public/giflow-color-adjust.patch && git apply ../web/public/giflow-color-adjust.patch
+          fi
+          node -e "const fs=require('fs'),p='src-tauri/tauri.conf.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.active=false;delete c.bundle.resources;fs.writeFileSync(p,JSON.stringify(c,null,2));"
+
+      - name: Install & build giflow.exe
+        shell: bash
+        run: |
+          cd desktop
+          pnpm install
+          pnpm exec tauri build --no-bundle
+
+      - name: Upload giflow.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: giflow-windows-exe
+          path: desktop/src-tauri/target/release/giflow.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
+          name: GIFlow ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
+          generate_release_notes: true
+          files: |
+            desktop/src-tauri/target/release/giflow.exe
+            web/public/giflow-color-adjust.patch
