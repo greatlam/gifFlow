@@ -1,6 +1,7 @@
 # gifFlow
 
 基于 GIFlow 界面打造的增强版视频转 GIF 工具，支持**纯浏览器本地转换**、**实时色彩调整**与**自定义启动参数记忆**，并附带适用于原版 Windows 桌面端（[`greatlam/giflow`](https://github.com/greatlam/giflow)）的完整源码补丁。
+<img width="1295" height="1110" alt="界面截图首页" src="https://github.com/user-attachments/assets/ccc51104-2bcd-4e6f-aad3-4d0ec0a8f3e8" />
 
 ## 核心亮点
 
