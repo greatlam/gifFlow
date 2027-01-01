@@ -38,12 +38,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Apply color adjust patch & prepare config
+      - name: Apply desktop patches
         shell: bash
         run: |
           cd desktop
           git apply --check ../web/public/giflow-color-adjust.patch
           git apply ../web/public/giflow-color-adjust.patch
+          git apply --check ../web/public/giflow-windows-build.patch
+          git apply ../web/public/giflow-windows-build.patch
 
       - name: Install & build giflow.exe
         shell: bash

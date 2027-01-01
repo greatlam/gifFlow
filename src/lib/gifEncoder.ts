@@ -103,6 +103,33 @@ function seekVideo(video: HTMLVideoElement, time: number): Promise<void> {
   });
 }
 
+function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      video.removeEventListener("loadeddata", onLoaded);
+      video.removeEventListener("error", onError);
+    };
+    const onLoaded = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error("无法读取视频画面，请确认浏览器支持该编码格式"));
+    };
+
+    video.addEventListener("loadeddata", onLoaded);
+    video.addEventListener("error", onError);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      onLoaded();
+    }
+  });
+}
+
 function qualityToMaxColors(quality: number): number {
   const q = Math.max(0, Math.min(100, quality));
   if (q <= 20) return 32;
@@ -153,6 +180,7 @@ export async function encodeVideoToGif(opts: EncodeGifOptions): Promise<Blob> {
     video.addEventListener("loadedmetadata", onLoaded);
     video.addEventListener("error", onError);
   });
+  await waitForVideoFrame(video);
 
   const safeDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
   const start = Math.max(0, Math.min(safeDuration, opts.inPointSeconds));
@@ -190,6 +218,7 @@ export async function encodeVideoToGif(opts: EncodeGifOptions): Promise<Blob> {
       }
       const t = frameCount === 1 ? start : start + (clipDuration * i) / (frameCount - 1);
       await seekVideo(video, t);
+      await waitForVideoFrame(video);
 
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, opts.width, opts.height);

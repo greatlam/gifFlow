@@ -1,0 +1,21 @@
+diff --git a/src/components/VideoPreview.tsx b/src/components/VideoPreview.tsx
+--- a/src/components/VideoPreview.tsx
++++ b/src/components/VideoPreview.tsx
+@@ -68,6 +68,8 @@
+   const hasColorAdjust = !isDefaultColor(color);
+   const useHslCanvas = hasHslAdjust(color);
+   const colorMatrixValues = color ? buildSvgColorMatrix(color) : "";
++  const videoSrc = videoPath ? (() => { try { return convertFileSrc(videoPath); } catch { return ""; } })() : "";
++
+ 
+   useEffect(() => {
+     if (!videoSrc || !color || !useHslCanvas || compareOriginal) return;
+@@ -114,8 +116,6 @@
+   const viewEnd = Math.min(maxSec, viewCenter + viewRange / 2);
+   const viewSpan = Math.max(0, viewEnd - viewStart);
+ 
+-  const videoSrc = videoPath ? (() => { try { return convertFileSrc(videoPath); } catch { return ""; } })() : "";
+-
+   // 换源时用入点作初始光标；勿依赖 inPointSeconds 变化以免拖手柄时抢 seek
+   const initialInRef = useRef(inPointSeconds);
+   initialInRef.current = inPointSeconds;
