@@ -1,0 +1,508 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index ee2a9a3..028b7d9 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -150,6 +150,50 @@ struct OkResult {
+     ok: bool,
+ }
+ 
++#[derive(Serialize, Deserialize, Clone, Debug)]
++#[serde(rename_all = "camelCase")]
++pub struct SavedConversionDefaults {
++    #[serde(default = "default_conv_size_preset")]
++    pub size_preset: String,
++    pub width: Option<u32>,
++    pub height: Option<u32>,
++    #[serde(default)]
++    pub use_percent: bool,
++    pub percent: Option<u32>,
++    #[serde(default = "default_conv_fps")]
++    pub fps: u32,
++    #[serde(default = "default_conv_quality")]
++    pub quality: u32,
++    #[serde(rename = "loop", default = "default_loop_true")]
++    pub loop_gif: bool,
++    #[serde(default = "default_true")]
++    pub apply_size_to_all: bool,
++    #[serde(default)]
++    pub apply_time_to_all: bool,
++}
++
++fn default_conv_size_preset() -> String { "custom".to_string() }
++fn default_conv_fps() -> u32 { 20 }
++fn default_conv_quality() -> u32 { 40 }
++fn default_true() -> bool { true }
++
++impl Default for SavedConversionDefaults {
++    fn default() -> Self {
++        Self {
++            size_preset: default_conv_size_preset(),
++            width: Some(240),
++            height: Some(240),
++            use_percent: false,
++            percent: None,
++            fps: default_conv_fps(),
++            quality: default_conv_quality(),
++            loop_gif: true,
++            apply_size_to_all: true,
++            apply_time_to_all: false,
++        }
++    }
++}
++
+ /// App settings (contract: camelCase in JSON). Stored in app_data_dir/settings.json.
+ #[derive(Serialize, Deserialize, Clone, Debug)]
+ #[serde(rename_all = "camelCase")]
+@@ -183,6 +227,8 @@ pub struct AppSettings {
+     /// Windows 11 Mica / Windows 10 Acrylic 毛玻璃效果；默认关闭以降低常驻内存/合成开销
+     #[serde(default)]
+     pub window_effect_enabled: bool,
++    #[serde(default)]
++    pub default_conversion: SavedConversionDefaults,
+ }
+ 
+ fn default_bili_auto_cleanup_days() -> u32 {
+@@ -234,6 +280,7 @@ impl Default for AppSettings {
+             bili_cache_custom_path: None,
+             close_behavior: default_close_behavior(),
+             window_effect_enabled: false,
++            default_conversion: SavedConversionDefaults::default(),
+         }
+     }
+ }
+@@ -257,6 +304,7 @@ pub struct SetAppSettingsPayload {
+     pub bili_cache_custom_path: Option<String>,
+     pub close_behavior: Option<String>,
+     pub window_effect_enabled: Option<bool>,
++    pub default_conversion: Option<SavedConversionDefaults>,
+ }
+ 
+ // ---------- start_conversion payload ----------
+@@ -1371,6 +1419,7 @@ struct GetAppSettingsResult {
+     bili_cache_custom_path: Option<String>,
+     close_behavior: String,
+     window_effect_enabled: bool,
++    default_conversion: SavedConversionDefaults,
+ }
+ 
+ #[tauri::command]
+@@ -1401,6 +1450,7 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
+         bili_cache_custom_path: s.bili_cache_custom_path,
+         close_behavior: normalize_close_behavior(&s.close_behavior),
+         window_effect_enabled: s.window_effect_enabled,
++        default_conversion: s.default_conversion,
+     })
+ }
+ 
+@@ -1461,6 +1511,9 @@ fn set_app_settings(app: AppHandle, payload: SetAppSettingsPayload) -> Result<Ok
+         window_effect_enabled: payload
+             .window_effect_enabled
+             .unwrap_or(current.window_effect_enabled),
++        default_conversion: payload
++            .default_conversion
++            .unwrap_or(current.default_conversion),
+     };
+     tracing::info!(
+         path = %path.display(),
+diff --git a/src/components/RenderSettings.tsx b/src/components/RenderSettings.tsx
+index f1b15a0..92604a8 100644
+--- a/src/components/RenderSettings.tsx
++++ b/src/components/RenderSettings.tsx
+@@ -12,6 +12,9 @@ export interface RenderSettingsProps {
+   applySizeToAll?: boolean;
+   onApplySizeToAllChange?: (v: boolean) => void;
+   /** 渲染在「质量 循环」同一行最右侧 */
++  onSaveDefaults?: () => void;
++  onResetDefaults?: () => void;
++  defaultsSavedHint?: boolean;
+   trailing?: ReactNode;
+ }
+ 
+@@ -49,8 +52,11 @@ export default function RenderSettings({
+   onChange,
+   applyTimeToAll = false,
+   onApplyTimeToAllChange,
+-  applySizeToAll = false,
++  applySizeToAll = true,
+   onApplySizeToAllChange,
++  onSaveDefaults,
++  onResetDefaults,
++  defaultsSavedHint = false,
+   trailing,
+ }: RenderSettingsProps) {
+   const { t } = useTranslation();
+@@ -108,6 +114,35 @@ export default function RenderSettings({
+         )}
+         {trailing != null && <div className="ml-auto shrink-0">{trailing}</div>}
+       </div>
++      {(onSaveDefaults || onResetDefaults) && (
++        <div className="flex flex-wrap items-center gap-2 text-xs">
++          {onSaveDefaults && (
++            <button
++              type="button"
++              onClick={onSaveDefaults}
++              className="rounded border px-2 py-1 text-xs cursor-pointer"
++              style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
++            >
++              {t("convert.saveAsDefault")}
++            </button>
++          )}
++          {onResetDefaults && (
++            <button
++              type="button"
++              onClick={onResetDefaults}
++              className="rounded border px-2 py-1 text-xs cursor-pointer"
++              style={{ borderColor: "var(--split-color)", color: "var(--desc-color)" }}
++            >
++              {t("convert.resetDefaults")}
++            </button>
++          )}
++          {defaultsSavedHint && (
++            <span style={{ color: "var(--primary-color)" }}>
++              {t("convert.defaultsSaved")}
++            </span>
++          )}
++        </div>
++      )}
+     </div>
+   );
+ }
+diff --git a/src/hooks/useAddVideos.ts b/src/hooks/useAddVideos.ts
+index 0c56a6b..55f1260 100644
+--- a/src/hooks/useAddVideos.ts
++++ b/src/hooks/useAddVideos.ts
+@@ -4,7 +4,7 @@
+ import { useCallback, useEffect, useState } from "react";
+ import { invoke } from "@tauri-apps/api/core";
+ import { listen } from "@tauri-apps/api/event";
+-import { usePendingVideosStore } from "../stores";
++import { useAppSettingsStore, usePendingVideosStore } from "../stores";
+ import { defaultConversionParams } from "../types";
+ import { logger } from "../lib/logger";
+ 
+@@ -68,6 +68,7 @@ export function useAddVideos() {
+           warningOutOfRange: false,
+           params: {
+             ...defaultConversionParams,
++            ...useAppSettingsStore.getState().settings.defaultConversion,
+             inPointSeconds: 0,
+             outPointSeconds: durationSeconds ?? 60,
+           },
+diff --git a/src/i18n/en.json b/src/i18n/en.json
+index 95def07..1476a4f 100644
+--- a/src/i18n/en.json
++++ b/src/i18n/en.json
+@@ -25,6 +25,9 @@
+     "applyToAllSuffix": "to all videos",
+     "applyTimeToAllVideos": "Apply in/out points to all videos",
+     "applySizeToAllVideos": "Apply size options to all videos",
++    "saveAsDefault": "Save as default",
++    "resetDefaults": "Reset (240×240, 40%)",
++    "defaultsSaved": "Saved for next launch",
+     "encoding": "Encoding",
+     "pendingList": "To convert",
+     "pendingCount": "To convert ({{count}})",
+diff --git a/src/i18n/zh.json b/src/i18n/zh.json
+index 5c67c52..afb1268 100644
+--- a/src/i18n/zh.json
++++ b/src/i18n/zh.json
+@@ -25,6 +25,9 @@
+     "applyToAllSuffix": "到全部视频",
+     "applyTimeToAllVideos": "应用时间出入点到所有视频",
+     "applySizeToAllVideos": "应用尺寸选项到所有视频",
++    "saveAsDefault": "保存当前为默认配置",
++    "resetDefaults": "恢复默认 (240×240, 40%)",
++    "defaultsSaved": "已保存，下次启动自动加载",
+     "encoding": "编码中",
+     "pendingList": "待转换列表",
+     "pendingCount": "待转换 ({{count}})",
+diff --git a/src/lib/addPendingFromLocalVideo.ts b/src/lib/addPendingFromLocalVideo.ts
+index bb29d90..c41a350 100644
+--- a/src/lib/addPendingFromLocalVideo.ts
++++ b/src/lib/addPendingFromLocalVideo.ts
+@@ -118,6 +118,7 @@ export async function addPendingFromLocalVideo(opts: {
+     warningOutOfRange: false,
+     params: {
+       ...defaultConversionParams,
++      ...useAppSettingsStore.getState().settings.defaultConversion,
+       ...sizePatch,
+       ...outputPatch,
+       inPointSeconds: inSec,
+diff --git a/src/pages/ConvertPage.tsx b/src/pages/ConvertPage.tsx
+index 42a058c..e51f09d 100644
+--- a/src/pages/ConvertPage.tsx
++++ b/src/pages/ConvertPage.tsx
+@@ -1,5 +1,5 @@
+ /** Convert page: upload + 转换设置 — WebP 格式 + 双应用到全部（002-webp-apply-split） */
+-import { useCallback, useEffect, useMemo, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import { useTranslation } from "react-i18next";
+ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+ import { faList, faPlus, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+@@ -22,6 +22,7 @@ import OutputSettings from "../components/OutputSettings";
+ import SplitConvertButton from "../components/SplitConvertButton";
+ import {
+   defaultConversionParams,
++  defaultSavedConversionDefaults,
+   type ConversionParams,
+   type OutputFormat,
+   type SizeIntentFields,
+@@ -79,16 +80,20 @@ export default function ConvertPage() {
+   const setPage = useCurrentPageStore((s) => s.setPage);
+   const addTasks = useTasksStore((s) => s.addTasks);
+   const updateTask = useTasksStore((s) => s.updateTask);
++  const settingsLoaded = useAppSettingsStore((s) => s.loaded);
+   const defaultOutputFormat = useAppSettingsStore((s) => s.settings.defaultOutputFormat);
+   const defaultOutputMode = useAppSettingsStore((s) => s.settings.defaultOutputMode);
+   const defaultCustomOutputDir = useAppSettingsStore((s) => s.settings.defaultCustomOutputDir);
++  const defaultConversion = useAppSettingsStore((s) => s.settings.defaultConversion);
+   const updateSettings = useAppSettingsStore((s) => s.updateSettings);
+   const { pickAndAdd, importDialog } = useAddVideos();
+   const isUploadPhase = videos.length === 0;
+   const [isDraggingOver, setIsDraggingOver] = useState(false);
+ 
+-  const [applyTimeToAll, setApplyTimeToAll] = useState(false);
+-  const [applySizeToAll, setApplySizeToAll] = useState(false);
++  const [applyTimeToAll, setApplyTimeToAll] = useState(defaultConversion.applyTimeToAll);
++  const [applySizeToAll, setApplySizeToAll] = useState(defaultConversion.applySizeToAll);
++  const [defaultsSavedHint, setDefaultsSavedHint] = useState(false);
++  const defaultsHydratedRef = useRef(false);
+   const [timeSnapshot, setTimeSnapshot] = useState<Map<string, TimeSnap> | null>(null);
+   const [sizeSnapshot, setSizeSnapshot] = useState<Map<string, SizeIntentFields> | null>(null);
+ 
+@@ -97,20 +102,35 @@ export default function ConvertPage() {
+     outPointSeconds: defaultConversionParams.outPointSeconds,
+   });
+   const [sharedSize, setSharedSize] = useState<SizeIntentFields>(() =>
+-    pickSizeIntent(defaultConversionParams)
++    pickSizeIntent(useAppSettingsStore.getState().settings.defaultConversion)
+   );
+   const [batchParams, setBatchParams] = useState(() => {
+     const s = useAppSettingsStore.getState().settings;
+     return {
+-      fps: defaultConversionParams.fps,
+-      quality: defaultConversionParams.quality,
+-      loop: defaultConversionParams.loop,
++      fps: s.defaultConversion.fps,
++      quality: s.defaultConversion.quality,
++      loop: s.defaultConversion.loop,
+       outputMode: s.defaultOutputMode,
+       customOutputDir: s.defaultCustomOutputDir,
+     };
+   });
+   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+ 
++  // 设置加载完成后，启动时恢复一次用户上次保存的转换配置
++  useEffect(() => {
++    if (!settingsLoaded || defaultsHydratedRef.current) return;
++    defaultsHydratedRef.current = true;
++    setApplySizeToAll(defaultConversion.applySizeToAll);
++    setApplyTimeToAll(defaultConversion.applyTimeToAll);
++    setSharedSize(pickSizeIntent(defaultConversion));
++    setBatchParams((b) => ({
++      ...b,
++      fps: defaultConversion.fps,
++      quality: defaultConversion.quality,
++      loop: defaultConversion.loop,
++    }));
++  }, [settingsLoaded, defaultConversion]);
++
+   // 设置加载完成后同步默认导出位置（仅在仍等于初始默认时）
+   useEffect(() => {
+     setBatchParams((b) => {
+@@ -217,15 +237,18 @@ export default function ConvertPage() {
+   }, [videos, applyTimeToAll, sharedTime.outPointSeconds, setWarning]);
+ 
+   useEffect(() => {
++    // 默认使用 custom (240x240) 或用户已保存配置时，不自动改写为宽预设
+     if (!applySizeToAll || previewVideo?.sourceWidth == null) return;
++    if (sharedSize.sizePreset === "custom") return;
+     const preset = defaultPresetForVideoWidth(previewVideo.sourceWidth);
+     const w = WIDTH_PRESET_TO_PX[preset];
+     setSharedSize((p) => {
++      if (p.sizePreset === "custom") return p;
+       if (p.sizePreset !== defaultConversionParams.sizePreset) return p;
+       if (p.sizePreset === preset) return p;
+       return { ...p, sizePreset: preset, width: w ?? p.width, height: w != null ? null : p.height };
+     });
+-  }, [applySizeToAll, previewVideo?.sourceWidth]);
++  }, [applySizeToAll, previewVideo?.sourceWidth, sharedSize.sizePreset]);
+ 
+   const syncSizeToAll = useCallback(
+     (size: SizeIntentFields) => {
+@@ -408,6 +431,38 @@ export default function ConvertPage() {
+     [videos, previewVideo, sharedSize, sizeSnapshot, syncSizeToAll, updateVideoParams]
+   );
+ 
++  const handleSaveDefaults = useCallback(() => {
++    void updateSettings({
++      defaultConversion: {
++        ...pickSizeIntent(formParams),
++        fps: formParams.fps,
++        quality: formParams.quality,
++        loop: formParams.loop,
++        applySizeToAll,
++        applyTimeToAll,
++      },
++    });
++    setDefaultsSavedHint(true);
++    window.setTimeout(() => setDefaultsSavedHint(false), 2000);
++  }, [updateSettings, formParams, applySizeToAll, applyTimeToAll]);
++
++  const handleResetDefaults = useCallback(() => {
++    const d = defaultSavedConversionDefaults;
++    setApplySizeToAll(d.applySizeToAll);
++    setApplyTimeToAll(d.applyTimeToAll);
++    setSharedSize(pickSizeIntent(d));
++    setBatchParams((b) => ({
++      ...b,
++      fps: d.fps,
++      quality: d.quality,
++      loop: d.loop,
++    }));
++    videos.forEach((v) => updateVideoParams(v.id, pickSizeIntent(d)));
++    void updateSettings({ defaultConversion: { ...d } });
++    setDefaultsSavedHint(true);
++    window.setTimeout(() => setDefaultsSavedHint(false), 2000);
++  }, [videos, updateVideoParams, updateSettings]);
++
+   const handleFormatChange = useCallback(
+     (format: OutputFormat) => {
+       void updateSettings({ defaultOutputFormat: format });
+@@ -589,6 +644,9 @@ export default function ConvertPage() {
+                     onApplyTimeToAllChange={handleApplyTimeChange}
+                     applySizeToAll={applySizeToAll}
+                     onApplySizeToAllChange={handleApplySizeChange}
++                    onSaveDefaults={handleSaveDefaults}
++                    onResetDefaults={handleResetDefaults}
++                    defaultsSavedHint={defaultsSavedHint}
+                   />
+                 </div>
+                 <div
+diff --git a/src/stores/appSettingsStore.ts b/src/stores/appSettingsStore.ts
+index 23cc9fc..a7f5876 100644
+--- a/src/stores/appSettingsStore.ts
++++ b/src/stores/appSettingsStore.ts
+@@ -1,3 +1,4 @@
++import { defaultSavedConversionDefaults, type SavedConversionDefaults } from "../types";
+ /** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, closeBehavior, …) — 与后端 AppSettings 端口对齐 */
+ import { create } from "zustand";
+ import { invoke } from "@tauri-apps/api/core";
+@@ -23,6 +24,7 @@ export interface AppSettings {
+   closeBehavior: CloseBehavior;
+   /** Windows 11 Mica / Windows 10 Acrylic 毛玻璃；默认关闭以降低常驻内存/合成开销 */
+   windowEffectEnabled: boolean;
++  defaultConversion: SavedConversionDefaults;
+ }
+ 
+ /** 后端返回的 JSON 字段为 camelCase；debugMode = cli_debug || settings.debug */
+@@ -43,6 +45,7 @@ export interface AppSettingsPayload {
+   biliCacheCustomPath?: string | null;
+   closeBehavior?: string;
+   windowEffectEnabled?: boolean;
++  defaultConversion?: Partial<SavedConversionDefaults> | null;
+ }
+ 
+ export const defaultAppSettings: AppSettings = {
+@@ -59,6 +62,7 @@ export const defaultAppSettings: AppSettings = {
+   biliCacheCustomPath: null,
+   closeBehavior: "ask",
+   windowEffectEnabled: false,
++  defaultConversion: { ...defaultSavedConversionDefaults },
+ };
+ 
+ function normalizeOutputFormat(v: string | undefined): OutputFormat {
+@@ -94,6 +98,25 @@ function normalizeCleanupDays(v: number | undefined): number {
+   return 7;
+ }
+ 
++function normalizeDefaultConversion(
++  v: Partial<SavedConversionDefaults> | null | undefined,
++): SavedConversionDefaults {
++  const d = defaultSavedConversionDefaults;
++  if (!v) return { ...d };
++  return {
++    sizePreset: typeof v.sizePreset === "string" && v.sizePreset ? v.sizePreset : d.sizePreset,
++    width: typeof v.width === "number" && v.width > 0 ? Math.round(v.width) : v.width === null ? null : d.width,
++    height: typeof v.height === "number" && v.height > 0 ? Math.round(v.height) : v.height === null ? null : d.height,
++    usePercent: typeof v.usePercent === "boolean" ? v.usePercent : d.usePercent,
++    percent: typeof v.percent === "number" && v.percent > 0 ? Math.round(v.percent) : v.percent === null ? null : d.percent,
++    fps: typeof v.fps === "number" && v.fps >= 1 && v.fps <= 60 ? Math.round(v.fps) : d.fps,
++    quality: typeof v.quality === "number" && v.quality >= 0 && v.quality <= 100 ? Math.round(v.quality) : d.quality,
++    loop: typeof v.loop === "boolean" ? v.loop : d.loop,
++    applySizeToAll: typeof v.applySizeToAll === "boolean" ? v.applySizeToAll : d.applySizeToAll,
++    applyTimeToAll: typeof v.applyTimeToAll === "boolean" ? v.applyTimeToAll : d.applyTimeToAll,
++  };
++}
++
+ function normalizeCloseBehavior(v: string | undefined): CloseBehavior {
+   if (v === "ask" || v === "minimize" || v === "quit") return v;
+   return "ask";
+@@ -117,6 +140,7 @@ function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
+     biliCacheCustomPath: p.biliCacheCustomPath ?? null,
+     closeBehavior: normalizeCloseBehavior(p.closeBehavior),
+     windowEffectEnabled: p.windowEffectEnabled ?? false,
++    defaultConversion: normalizeDefaultConversion(p.defaultConversion),
+   };
+ }
+ 
+@@ -200,6 +224,9 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
+     if (patch.windowEffectEnabled !== undefined) {
+       args.windowEffectEnabled = patch.windowEffectEnabled;
+     }
++    if (patch.defaultConversion !== undefined) {
++      args.defaultConversion = patch.defaultConversion;
++    }
+     try {
+       await invoke("set_app_settings", { payload: args });
+       await get().loadSettings();
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 5d58ff5..5418d7c 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -41,15 +41,41 @@ export type SizeIntentFields = Pick<
+   "sizePreset" | "width" | "height" | "usePercent" | "percent"
+ >;
+ 
++export interface SavedConversionDefaults {
++  sizePreset: string;
++  width: number | null;
++  height: number | null;
++  usePercent: boolean;
++  percent: number | null;
++  fps: number;
++  quality: number;
++  loop: boolean;
++  applySizeToAll: boolean;
++  applyTimeToAll: boolean;
++}
++
++export const defaultSavedConversionDefaults: SavedConversionDefaults = {
++  sizePreset: "custom",
++  width: 240,
++  height: 240,
++  usePercent: false,
++  percent: null,
++  fps: 20,
++  quality: 40,
++  loop: true,
++  applySizeToAll: true,
++  applyTimeToAll: false,
++};
++
+ export const defaultConversionParams: ConversionParams = {
+-  sizePreset: "width600",
+-  width: 600,
+-  height: null,
++  sizePreset: "custom",
++  width: 240,
++  height: 240,
+   usePercent: false,
+   percent: null,
+   encoder: "ffmpeg-gifski",
+   fps: 20,
+-  quality: 80,
++  quality: 40,
+   loop: true,
+   outputMode: "sourceDir",
+   customOutputDir: null,

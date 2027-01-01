@@ -1,0 +1,1164 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 028b7d9..c6657fd 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -150,6 +150,135 @@ struct OkResult {
+     ok: bool,
+ }
+ 
++#[derive(Serialize, Deserialize, Clone, Debug, Default)]
++#[serde(rename_all = "camelCase")]
++pub struct HslBandAdjust {
++    #[serde(default)]
++    pub h: i32,
++    #[serde(default)]
++    pub s: i32,
++    #[serde(default)]
++    pub l: i32,
++}
++
++#[derive(Serialize, Deserialize, Clone, Debug, Default)]
++#[serde(rename_all = "camelCase")]
++pub struct HslAdjustments {
++    #[serde(default)]
++    pub red: HslBandAdjust,
++    #[serde(default)]
++    pub orange: HslBandAdjust,
++    #[serde(default)]
++    pub yellow: HslBandAdjust,
++    #[serde(default)]
++    pub green: HslBandAdjust,
++    #[serde(default)]
++    pub cyan: HslBandAdjust,
++    #[serde(default)]
++    pub blue: HslBandAdjust,
++    #[serde(default)]
++    pub purple: HslBandAdjust,
++    #[serde(default)]
++    pub magenta: HslBandAdjust,
++}
++
++#[derive(Serialize, Deserialize, Clone, Debug, Default)]
++#[serde(rename_all = "camelCase")]
++pub struct ColorAdjustments {
++    #[serde(default)]
++    pub contrast: i32,
++    #[serde(default)]
++    pub saturation: i32,
++    #[serde(default)]
++    pub black_level: i32,
++    #[serde(default)]
++    pub hsl: HslAdjustments,
++}
++
++fn band_nonzero(b: &HslBandAdjust) -> bool {
++    b.h != 0 || b.s != 0 || b.l != 0
++}
++
++fn selective_vec(c: f64, m: f64, y: f64, k: f64) -> String {
++    format!(
++        "{:.3} {:.3} {:.3} {:.3}",
++        c.clamp(-1.0, 1.0),
++        m.clamp(-1.0, 1.0),
++        y.clamp(-1.0, 1.0),
++        k.clamp(-1.0, 1.0)
++    )
++}
++
++fn build_color_vf(c: &ColorAdjustments) -> String {
++    let mut parts: Vec<String> = Vec::new();
++    if c.black_level > 0 {
++        let b = (c.black_level.clamp(0, 100) as f64 / 100.0) * 0.35;
++        parts.push(format!("colorlevels=rimin={:.4}:gimin={:.4}:bimin={:.4}", b, b, b));
++    }
++    if c.contrast != 0 || c.saturation != 0 {
++        let cf = (1.0 + c.contrast.clamp(-100, 100) as f64 / 100.0).clamp(0.0, 2.0);
++        let sf = (1.0 + c.saturation.clamp(-100, 100) as f64 / 100.0).clamp(0.0, 3.0);
++        parts.push(format!("eq=contrast={:.4}:saturation={:.4}", cf, sf));
++    }
++    let h = &c.hsl;
++    let has_hsl = band_nonzero(&h.red)
++        || band_nonzero(&h.orange)
++        || band_nonzero(&h.yellow)
++        || band_nonzero(&h.green)
++        || band_nonzero(&h.cyan)
++        || band_nonzero(&h.blue)
++        || band_nonzero(&h.purple)
++        || band_nonzero(&h.magenta);
++    if has_hsl {
++        let f = |v: i32| v.clamp(-100, 100) as f64 / 100.0;
++        let reds = selective_vec(
++            -f(h.red.s) * 0.65 - f(h.orange.s) * 0.35,
++            -f(h.red.h) * 0.55 - f(h.orange.h) * 0.25,
++            f(h.red.h) * 0.55 + f(h.orange.h) * 0.35,
++            -f(h.red.l) * 0.6 - f(h.orange.l) * 0.3,
++        );
++        let yellows = selective_vec(
++            f(h.yellow.h) * 0.45 - f(h.yellow.s) * 0.25,
++            -f(h.yellow.h) * 0.45 - f(h.orange.s) * 0.25,
++            f(h.yellow.s) * 0.65 + f(h.orange.s) * 0.35,
++            -f(h.yellow.l) * 0.6 - f(h.orange.l) * 0.3,
++        );
++        let greens = selective_vec(
++            f(h.green.h) * 0.5 + f(h.green.s) * 0.4,
++            -f(h.green.s) * 0.65,
++            -f(h.green.h) * 0.5 + f(h.green.s) * 0.4,
++            -f(h.green.l) * 0.6,
++        );
++        let cyans = selective_vec(
++            f(h.cyan.s) * 0.65,
++            f(h.cyan.h) * 0.5,
++            -f(h.cyan.h) * 0.5 - f(h.cyan.s) * 0.25,
++            -f(h.cyan.l) * 0.6,
++        );
++        let blues = selective_vec(
++            f(h.blue.s) * 0.55 + f(h.purple.s) * 0.25,
++            f(h.blue.h) * 0.55 + f(h.purple.s) * 0.4,
++            -f(h.blue.s) * 0.65 - f(h.purple.s) * 0.35,
++            -f(h.blue.l) * 0.6 - f(h.purple.l) * 0.3,
++        );
++        let magentas = selective_vec(
++            -f(h.magenta.h) * 0.5 - f(h.magenta.s) * 0.2,
++            f(h.magenta.s) * 0.65 + f(h.purple.s) * 0.3,
++            f(h.magenta.h) * 0.5 - f(h.purple.h) * 0.25,
++            -f(h.magenta.l) * 0.6 - f(h.purple.l) * 0.3,
++        );
++        parts.push(format!(
++            "selectivecolor=correction_method=relative:reds='{}':yellows='{}':greens='{}':cyans='{}':blues='{}':magentas='{}'",
++            reds, yellows, greens, cyans, blues, magentas
++        ));
++    }
++    if parts.is_empty() {
++        String::new()
++    } else {
++        format!(",{}", parts.join(","))
++    }
++}
++
+ #[derive(Serialize, Deserialize, Clone, Debug)]
+ #[serde(rename_all = "camelCase")]
+ pub struct SavedConversionDefaults {
+@@ -170,6 +299,8 @@ pub struct SavedConversionDefaults {
+     pub apply_size_to_all: bool,
+     #[serde(default)]
+     pub apply_time_to_all: bool,
++    #[serde(default)]
++    pub color: ColorAdjustments,
+ }
+ 
+ fn default_conv_size_preset() -> String { "custom".to_string() }
+@@ -190,6 +321,7 @@ impl Default for SavedConversionDefaults {
+             loop_gif: true,
+             apply_size_to_all: true,
+             apply_time_to_all: false,
++            color: ColorAdjustments::default(),
+         }
+     }
+ }
+@@ -322,6 +454,8 @@ struct TaskParamsPayload {
+     output_format: String,
+     #[serde(default = "default_loop_true", rename = "loop")]
+     loop_enabled: bool,
++    #[serde(default)]
++    color: ColorAdjustments,
+ }
+ 
+ #[derive(Deserialize)]
+@@ -933,9 +1067,10 @@ fn run_conversion(
+     // ---------- WebP: 单程 libwebp_anim（运行中无暂停间隙）----------
+     if is_webp {
+         emit_debug_log(&app, debug, &task_id, "start: ffmpeg libwebp_anim", "info");
++        let color_vf = build_color_vf(&params.color);
+         let vf = format!(
+-            "fps={},scale={}:-2:flags=lanczos",
+-            params.fps, scale_w
++            "fps={},scale={}:-2:flags=lanczos{}",
++            params.fps, scale_w, color_vf
+         );
+         let loop_arg = if params.loop_enabled { "0" } else { "1" };
+         let quality = params.quality.min(100).to_string();
+@@ -1000,9 +1135,10 @@ fn run_conversion(
+     emit_debug_log(&app, debug, &task_id, "start: ffmpeg extract frames", "info");
+     // 与 ref/giflow-ffmpeg-gifski/scripts/video_to_sequence.bat 一致：
+     // fps -> scale -> split -> palettegen -> paletteuse
++    let color_vf = build_color_vf(&params.color);
+     let vf = format!(
+-        "fps={},scale={}:-2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+-        params.fps, scale_w
++        "fps={},scale={}:-2:flags=lanczos{},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
++        params.fps, scale_w, color_vf
+     );
+     tracing::debug!(%task_id, frames_dir = %frames_dir.display(), %vf, "run_conversion: ffmpeg args prepared");
+     let extract_args = vec![
+diff --git a/src/components/ColorAdjustPanel.tsx b/src/components/ColorAdjustPanel.tsx
+new file mode 100644
+index 0000000..a91287b
+--- /dev/null
++++ b/src/components/ColorAdjustPanel.tsx
+@@ -0,0 +1,301 @@
++import { useState } from "react";
++
++import {
++  COLOR_PRESETS,
++  defaultColorAdjustments,
++  HSL_BANDS,
++  cloneColor,
++  hasHslAdjust,
++  isDefaultColor,
++  type ColorAdjustments,
++  type HslBandAdjust,
++  type HslBandKey,
++} from "../types";
++
++interface ColorAdjustPanelProps {
++  color: ColorAdjustments;
++  onChange: (next: ColorAdjustments) => void;
++}
++
++function isSameColor(a: ColorAdjustments, b: ColorAdjustments): boolean {
++  if (
++    a.contrast !== b.contrast ||
++    a.saturation !== b.saturation ||
++    a.blackLevel !== b.blackLevel
++  ) {
++    return false;
++  }
++  return HSL_BANDS.every(({ key }) => {
++    const ba = a.hsl[key];
++    const bb = b.hsl[key];
++    return ba.h === bb.h && ba.s === bb.s && ba.l === bb.l;
++  });
++}
++
++function isBandModified(b: HslBandAdjust): boolean {
++  return b.h !== 0 || b.s !== 0 || b.l !== 0;
++}
++
++interface SliderRowProps {
++  label: string;
++  value: number;
++  min: number;
++  max: number;
++  accent?: string;
++  onChange: (val: number) => void;
++  onReset: () => void;
++}
++
++function SliderRow({
++  label,
++  value,
++  min,
++  max,
++  accent = "#00a1d6",
++  onChange,
++  onReset,
++}: SliderRowProps) {
++  const pct = ((value - min) / (max - min)) * 100;
++  const zeroPct = ((0 - min) / (max - min)) * 100;
++  const left = Math.min(pct, zeroPct);
++  const right = Math.max(pct, zeroPct);
++
++  return (
++    <div className="flex min-w-[130px] flex-1 items-center gap-2">
++      <button
++        type="button"
++        onDoubleClick={onReset}
++        title="双击归零"
++        className="w-[42px] shrink-0 cursor-pointer text-left text-xs font-medium"
++        style={{ color: value !== 0 ? accent : "var(--content-color)" }}
++      >
++        {label}
++      </button>
++      <input
++        type="range"
++        min={min}
++        max={max}
++        step={1}
++        value={value}
++        aria-label={label}
++        onChange={(e) => onChange(parseInt(e.target.value, 10))}
++        className="min-w-0 flex-1"
++        style={{
++          background: `linear-gradient(to right, var(--split-color) ${left}%, ${accent} ${left}%, ${accent} ${right}%, var(--split-color) ${right}%)`,
++        }}
++      />
++      <span
++        className="w-[34px] shrink-0 text-right font-mono text-xs tabular-nums"
++        style={{ color: value !== 0 ? "var(--content-color)" : "var(--desc-color)" }}
++      >
++        {value > 0 && min < 0 ? `+${value}` : value}
++      </span>
++    </div>
++  );
++}
++
++export default function ColorAdjustPanel({ color, onChange }: ColorAdjustPanelProps) {
++  const [showHsl, setShowHsl] = useState<boolean>(() => hasHslAdjust(color));
++  const [activeBand, setActiveBand] = useState<HslBandKey>("red");
++
++  const modified = !isDefaultColor(color);
++  const hslModified = hasHslAdjust(color);
++  const currentBandInfo = HSL_BANDS.find((b) => b.key === activeBand) ?? HSL_BANDS[0];
++  const currentBandVal = color.hsl[activeBand];
++
++  const patchGlobal = (partial: Partial<Pick<ColorAdjustments, "contrast" | "saturation" | "blackLevel">>) => {
++    const next = cloneColor(color);
++    Object.assign(next, partial);
++    onChange(next);
++  };
++
++  const patchBand = (key: HslBandKey, partial: Partial<HslBandAdjust>) => {
++    const next = cloneColor(color);
++    next.hsl[key] = { ...next.hsl[key], ...partial };
++    onChange(next);
++  };
++
++  return (
++    <div
++      className="flex flex-col gap-2.5 rounded-lg border p-3"
++      style={{
++        borderColor: "var(--split-color)",
++        backgroundColor: "var(--card-color)",
++      }}
++    >
++      {/* Header + Quick Presets */}
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <div className="flex flex-wrap items-center gap-2">
++          <span
++            className="inline-flex items-center gap-1.5 text-xs font-semibold"
++            style={{ color: "var(--content-color)" }}
++          >
++            
++            色彩调整
++          </span>
++          <div className="flex flex-wrap items-center gap-1">
++            {COLOR_PRESETS.map((preset) => {
++              const active = isSameColor(color, preset.values);
++              return (
++                <button
++                  key={preset.id}
++                  type="button"
++                  onClick={() => onChange(cloneColor(preset.values))}
++                  className="h-6 cursor-pointer rounded border px-2 text-[11px] font-medium transition"
++                  style={{
++                    borderColor: active ? "var(--primary-color)" : "var(--split-color)",
++                    backgroundColor: active ? "var(--primary-soft)" : "transparent",
++                    color: active ? "var(--primary-color)" : "var(--desc-color)",
++                  }}
++                >
++                  {preset.label}
++                </button>
++              );
++            })}
++          </div>
++        </div>
++
++        <div className="flex items-center gap-1.5">
++          <button
++            type="button"
++            onClick={() => setShowHsl((v) => !v)}
++            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded border px-2 text-[11px] font-medium transition hover:border-[#00a1d6] hover:text-[#00a1d6]"
++            style={{
++              borderColor: hslModified ? "var(--primary-color)" : "var(--split-color)",
++              color: hslModified ? "var(--primary-color)" : "var(--content-color)",
++            }}
++          >
++            <span>HSL 分色（8色）</span>
++            {showHsl ? "▲" : "▼"}
++          </button>
++          <button
++            type="button"
++            disabled={!modified}
++            onClick={() => onChange(cloneColor(defaultColorAdjustments))}
++            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded border px-2 text-[11px] transition hover:border-[#00a1d6] hover:text-[#00a1d6] disabled:cursor-not-allowed disabled:opacity-40"
++            style={{
++              borderColor: "var(--split-color)",
++              color: "var(--desc-color)",
++            }}
++          >
++            
++            重置色彩
++          </button>
++        </div>
++      </div>
++
++      {/* Primary controls: Contrast, Saturation, Black level */}
++      <div className="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-3">
++        <SliderRow
++          label="对比度"
++          value={color.contrast}
++          min={-100}
++          max={100}
++          accent="#00a1d6"
++          onChange={(v) => patchGlobal({ contrast: v })}
++          onReset={() => patchGlobal({ contrast: 0 })}
++        />
++        <SliderRow
++          label="饱和度"
++          value={color.saturation}
++          min={-100}
++          max={100}
++          accent="#f59e0b"
++          onChange={(v) => patchGlobal({ saturation: v })}
++          onReset={() => patchGlobal({ saturation: 0 })}
++        />
++        <SliderRow
++          label="黑场"
++          value={color.blackLevel}
++          min={0}
++          max={100}
++          accent="#475569"
++          onChange={(v) => patchGlobal({ blackLevel: v })}
++          onReset={() => patchGlobal({ blackLevel: 0 })}
++        />
++      </div>
++
++      {/* 8-Color HSL Selective Color Mixer */}
++      {showHsl && (
++        <div
++          className="flex flex-col gap-2.5 border-t pt-2.5"
++          style={{ borderColor: "var(--split-color)" }}
++        >
++          <div className="flex flex-wrap items-center justify-between gap-2">
++            <div className="flex flex-wrap items-center gap-1.5">
++              {HSL_BANDS.map((band) => {
++                const selected = band.key === activeBand;
++                const bandMod = isBandModified(color.hsl[band.key]);
++                return (
++                  <button
++                    key={band.key}
++                    type="button"
++                    onClick={() => setActiveBand(band.key)}
++                    className="relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition"
++                    style={{
++                      borderColor: selected ? band.color : "var(--split-color)",
++                      backgroundColor: selected ? `${band.color}1a` : "transparent",
++                      color: selected ? "var(--content-color)" : "var(--desc-color)",
++                    }}
++                  >
++                    <span
++                      className="h-3 w-3 rounded-full ring-1 ring-black/10"
++                      style={{ backgroundColor: band.color }}
++                    />
++                    <span>{band.label}</span>
++                    {bandMod && (
++                      <span
++                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full"
++                        style={{ backgroundColor: band.color }}
++                      />
++                    )}
++                  </button>
++                );
++              })}
++            </div>
++
++            <button
++              type="button"
++              disabled={!isBandModified(currentBandVal)}
++              onClick={() => patchBand(activeBand, { h: 0, s: 0, l: 0 })}
++              className="h-6 cursor-pointer rounded border px-2 text-[11px] transition hover:border-[#00a1d6] hover:text-[#00a1d6] disabled:cursor-not-allowed disabled:opacity-40"
++              style={{ borderColor: "var(--split-color)", color: "var(--desc-color)" }}
++            >
++              重置{currentBandInfo.label}
++            </button>
++          </div>
++
++          <div className="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-3">
++            <SliderRow
++              label="色相"
++              value={currentBandVal.h}
++              min={-100}
++              max={100}
++              accent={currentBandInfo.color}
++              onChange={(v) => patchBand(activeBand, { h: v })}
++              onReset={() => patchBand(activeBand, { h: 0 })}
++            />
++            <SliderRow
++              label="饱和度"
++              value={currentBandVal.s}
++              min={-100}
++              max={100}
++              accent={currentBandInfo.color}
++              onChange={(v) => patchBand(activeBand, { s: v })}
++              onReset={() => patchBand(activeBand, { s: 0 })}
++            />
++            <SliderRow
++              label="明度"
++              value={currentBandVal.l}
++              min={-100}
++              max={100}
++              accent={currentBandInfo.color}
++              onChange={(v) => patchBand(activeBand, { l: v })}
++              onReset={() => patchBand(activeBand, { l: 0 })}
++            />
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/VideoPreview.tsx b/src/components/VideoPreview.tsx
+index 3c74699..ddb97ca 100644
+--- a/src/components/VideoPreview.tsx
++++ b/src/components/VideoPreview.tsx
+@@ -5,6 +5,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
+ import { listen } from "@tauri-apps/api/event";
+ import { secondsToTimecode, timecodeToSeconds } from "../utils/timecode";
+ import { logger } from "../lib/logger";
++import { applyColorToImageData, buildSvgColorMatrix } from "../lib/colorAdjust";
++import { hasHslAdjust, isDefaultColor, type ColorAdjustments } from "../types";
+ 
+ export interface VideoPreviewProps {
+   /** Local file path; empty = no video / unsupported */
+@@ -16,6 +18,7 @@ export interface VideoPreviewProps {
+   onOutPointChange: (seconds: number) => void;
+   /** 帧率，用于时间码与逐帧步进（1 帧 = 1/fps 秒） */
+   fps?: number;
++  color?: ColorAdjustments;
+   /** When format cannot be previewed */
+   onUnsupported?: () => void;
+ }
+@@ -30,11 +33,13 @@ export default function VideoPreview({
+   onInPointChange,
+   onOutPointChange,
+   fps = DEFAULT_FPS,
++  color,
+   onUnsupported,
+ }: VideoPreviewProps) {
+   const { t } = useTranslation();
+   const frameSec = 1 / Math.max(1, fps);
+   const videoRef = useRef<HTMLVideoElement>(null);
++  const canvasRef = useRef<HTMLCanvasElement>(null);
+   const [playing, setPlaying] = useState(false);
+   const [muted, setMuted] = useState(true);
+   const [currentTime, setCurrentTime] = useState(0);
+@@ -60,6 +65,47 @@ export default function VideoPreview({
+   const maxSec = durationSec > 0 ? durationSec : 100;
+ 
+   const [zoomLevel, setZoomLevel] = useState(1);
++  const [compareOriginal, setCompareOriginal] = useState(false);
++  const hasColorAdjust = !isDefaultColor(color);
++  const useHslCanvas = hasHslAdjust(color);
++  const colorMatrixValues = color ? buildSvgColorMatrix(color) : "";
++
++  useEffect(() => {
++    if (!videoSrc || !color || !useHslCanvas || compareOriginal) return;
++    let rafId = 0;
++    let cancelled = false;
++    const render = () => {
++      const v = videoRef.current;
++      const c = canvasRef.current;
++      if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return;
++      const scale = Math.min(1, 640 / v.videoWidth);
++      const w = Math.max(1, Math.round(v.videoWidth * scale));
++      const h = Math.max(1, Math.round(v.videoHeight * scale));
++      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
++      const ctx = c.getContext("2d", { willReadFrequently: true });
++      if (!ctx) return;
++      ctx.drawImage(v, 0, 0, w, h);
++      const img = ctx.getImageData(0, 0, w, h);
++      applyColorToImageData(img.data, color);
++      ctx.putImageData(img, 0, 0);
++    };
++    const tick = () => {
++      if (cancelled) return;
++      render();
++      if (playing) rafId = requestAnimationFrame(tick);
++    };
++    const v = videoRef.current;
++    render();
++    if (playing) rafId = requestAnimationFrame(tick);
++    v?.addEventListener("seeked", render);
++    v?.addEventListener("loadeddata", render);
++    return () => {
++      cancelled = true;
++      if (rafId) cancelAnimationFrame(rafId);
++      v?.removeEventListener("seeked", render);
++      v?.removeEventListener("loadeddata", render);
++    };
++  }, [videoSrc, color, useHslCanvas, compareOriginal, playing]);
+   const zoomMin = 1;
+   const zoomMax = maxSec > 0 ? maxSec / Math.max(0.5, 2 * frameSec) : 1;
+   const viewCenter = (inPointSeconds + outPointSeconds) / 2;
+@@ -408,10 +454,22 @@ export default function VideoPreview({
+     <div className="flex flex-col gap-2 rounded border" style={{ borderColor: "var(--split-color)" }}>
+       <div className="relative mx-auto h-[360px] w-[640px] shrink-0 bg-black">
+         {videoSrc ? (
++          <>
++          <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
++            <defs>
++              <filter id="giflow-color-filter" colorInterpolationFilters="sRGB">
++                <feColorMatrix type="matrix" values={colorMatrixValues} />
++              </filter>
++            </defs>
++          </svg>
+           <video
+             ref={videoRef}
+             src={videoSrc}
+             className="h-full w-full object-contain object-center"
++            style={{
++              filter: hasColorAdjust && !useHslCanvas && !compareOriginal ? "url(#giflow-color-filter)" : undefined,
++              opacity: useHslCanvas && !compareOriginal ? 0 : 1,
++            }}
+             muted={muted}
+             playsInline
+             onLoadedMetadata={handleLoadedMetadata}
+@@ -422,6 +480,23 @@ export default function VideoPreview({
+             onError={handleError}
+             onTimeUpdate={handleTimeUpdate}
+           />
++          {useHslCanvas && !compareOriginal && (
++            <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full object-contain object-center" />
++          )}
++          {hasColorAdjust && (
++            <button
++              type="button"
++              onPointerDown={() => setCompareOriginal(true)}
++              onPointerUp={() => setCompareOriginal(false)}
++              onPointerLeave={() => setCompareOriginal(false)}
++              onPointerCancel={() => setCompareOriginal(false)}
++              className="absolute right-2 top-2 z-10 cursor-pointer rounded bg-black/60 px-2 py-0.5 text-[11px] text-white"
++              style={{ minHeight: 0 }}
++            >
++              {compareOriginal ? "当前：原图" : "按住对比原图"}
++            </button>
++          )}
++          </>
+         ) : (
+           <div className="flex h-full w-full items-center justify-center desc">{t("convert.loading")}</div>
+         )}
+diff --git a/src/lib/colorAdjust.ts b/src/lib/colorAdjust.ts
+new file mode 100644
+index 0000000..48560e5
+--- /dev/null
++++ b/src/lib/colorAdjust.ts
+@@ -0,0 +1,182 @@
++import type { ColorAdjustments, HslBandKey } from "../types";
++import { hasHslAdjust } from "../types";
++
++// Hue center in degrees (0-360) and influence half-width for each of the 8 HSL bands
++const HSL_BAND_CENTERS: { key: HslBandKey; center: number; width: number }[] = [
++  { key: "red", center: 0, width: 32 },
++  { key: "orange", center: 30, width: 28 },
++  { key: "yellow", center: 60, width: 34 },
++  { key: "green", center: 120, width: 48 },
++  { key: "cyan", center: 180, width: 42 },
++  { key: "blue", center: 240, width: 42 },
++  { key: "purple", center: 278, width: 34 },
++  { key: "magenta", center: 322, width: 34 },
++];
++
++function computeGlobalAffine(color: ColorAdjustments) {
++  const bShift = (Math.max(0, Math.min(100, color.blackLevel)) / 100) * 0.35;
++  const kB = 1 / (1 - bShift);
++  const cf = 1 + Math.max(-100, Math.min(100, color.contrast)) / 100;
++  const sf = 1 + Math.max(-100, Math.min(100, color.saturation)) / 100;
++
++  const a = cf * kB;
++  const off = 0.5 * (1 - cf) - cf * kB * bShift;
++
++  const lr = 0.2126;
++  const lg = 0.7152;
++  const lb = 0.0722;
++
++  return {
++    m00: (sf + (1 - sf) * lr) * a,
++    m01: (1 - sf) * lg * a,
++    m02: (1 - sf) * lb * a,
++    m10: (1 - sf) * lr * a,
++    m11: (sf + (1 - sf) * lg) * a,
++    m12: (1 - sf) * lb * a,
++    m20: (1 - sf) * lr * a,
++    m21: (1 - sf) * lg * a,
++    m22: (sf + (1 - sf) * lb) * a,
++    off,
++  };
++}
++
++/**
++ * Zero-overhead SVG color matrix for global contrast / saturation / black level.
++ */
++export function buildSvgColorMatrix(color: ColorAdjustments): string {
++  const m = computeGlobalAffine(color);
++  const f = (n: number) => n.toFixed(4);
++  return [
++    `${f(m.m00)} ${f(m.m01)} ${f(m.m02)} 0 ${f(m.off)}`,
++    `${f(m.m10)} ${f(m.m11)} ${f(m.m12)} 0 ${f(m.off)}`,
++    `${f(m.m20)} ${f(m.m21)} ${f(m.m22)} 0 ${f(m.off)}`,
++    "0 0 0 1 0",
++  ].join(" ");
++}
++
++function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
++  const max = Math.max(r, g, b);
++  const min = Math.min(r, g, b);
++  const l = (max + min) * 0.5;
++  if (max === min) return [0, 0, l];
++  const d = max - min;
++  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
++  let h = 0;
++  if (max === r) {
++    h = (g - b) / d + (g < b ? 6 : 0);
++  } else if (max === g) {
++    h = (b - r) / d + 2;
++  } else {
++    h = (r - g) / d + 4;
++  }
++  return [h * 60, s, l];
++}
++
++function hueToRgb(p: number, q: number, t: number): number {
++  let tt = t;
++  if (tt < 0) tt += 1;
++  if (tt > 1) tt -= 1;
++  if (tt < 1 / 6) return p + (q - p) * 6 * tt;
++  if (tt < 1 / 2) return q;
++  if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
++  return p;
++}
++
++function hslToRgb(h: number, s: number, l: number): [number, number, number] {
++  if (s <= 0) return [l, l, l];
++  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
++  const p = 2 * l - q;
++  const hk = ((h % 360) + 360) % 360 / 360;
++  return [
++    hueToRgb(p, q, hk + 1 / 3),
++    hueToRgb(p, q, hk),
++    hueToRgb(p, q, hk - 1 / 3),
++  ];
++}
++
++function hueDistance(a: number, b: number): number {
++  const d = Math.abs(a - b) % 360;
++  return d > 180 ? 360 - d : d;
++}
++
++/**
++ * Applies global contrast/saturation/blackLevel AND per-band 8-color HSL adjustments
++ * directly to Canvas ImageData RGBA bytes.
++ */
++export function applyColorToImageData(
++  data: Uint8ClampedArray,
++  color: ColorAdjustments
++): void {
++  const hasGlobal =
++    color.contrast !== 0 || color.saturation !== 0 || color.blackLevel !== 0;
++  const useHsl = hasHslAdjust(color);
++  if (!hasGlobal && !useHsl) return;
++
++  const m = computeGlobalAffine(color);
++  const off255 = m.off * 255;
++
++  // Precompute only non-zero HSL bands for maximum speed
++  const activeBands = useHsl
++    ? HSL_BAND_CENTERS.filter((b) => {
++        const v = color.hsl[b.key];
++        return v.h !== 0 || v.s !== 0 || v.l !== 0;
++      }).map((b) => ({
++        ...b,
++        dh: (color.hsl[b.key].h / 100) * 35, // max ±35° hue shift
++        ds: color.hsl[b.key].s / 100,        // -1 ~ +1 sat multiplier/delta
++        dl: (color.hsl[b.key].l / 100) * 0.45,
++      }))
++    : [];
++
++  for (let i = 0; i < data.length; i += 4) {
++    let r = data[i];
++    let g = data[i + 1];
++    let b = data[i + 2];
++
++    if (hasGlobal) {
++      const nr = m.m00 * r + m.m01 * g + m.m02 * b + off255;
++      const ng = m.m10 * r + m.m11 * g + m.m12 * b + off255;
++      const nb = m.m20 * r + m.m21 * g + m.m22 * b + off255;
++      r = nr < 0 ? 0 : nr > 255 ? 255 : nr;
++      g = ng < 0 ? 0 : ng > 255 ? 255 : ng;
++      b = nb < 0 ? 0 : nb > 255 ? 255 : nb;
++    }
++
++    if (activeBands.length > 0) {
++      let [h, s, l] = rgbToHsl(r / 255, g / 255, b / 255);
++      // Skip pure grays/blacks/whites to avoid noisy hue tinting
++      if (s > 0.03) {
++        let dhTotal = 0;
++        let dsTotal = 0;
++        let dlTotal = 0;
++        for (let k = 0; k < activeBands.length; k++) {
++          const band = activeBands[k];
++          const dist = hueDistance(h, band.center);
++          if (dist < band.width) {
++            // Smooth cosine bell falloff
++            const t = dist / band.width;
++            const w = 0.5 * (1 + Math.cos(Math.PI * t));
++            dhTotal += band.dh * w;
++            dsTotal += band.ds * w;
++            dlTotal += band.dl * w;
++          }
++        }
++        if (dhTotal !== 0 || dsTotal !== 0 || dlTotal !== 0) {
++          h += dhTotal;
++          s = dsTotal >= 0 ? s + (1 - s) * dsTotal * s * 1.4 : s * (1 + dsTotal);
++          s = s < 0 ? 0 : s > 1 ? 1 : s;
++          l += dlTotal * (0.25 + 0.75 * s);
++          l = l < 0 ? 0 : l > 1 ? 1 : l;
++          const [rr, gg, bb] = hslToRgb(h, s, l);
++          r = rr * 255;
++          g = gg * 255;
++          b = bb * 255;
++        }
++      }
++    }
++
++    data[i] = r;
++    data[i + 1] = g;
++    data[i + 2] = b;
++  }
++}
+diff --git a/src/pages/ConvertPage.tsx b/src/pages/ConvertPage.tsx
+index e51f09d..c8a34c3 100644
+--- a/src/pages/ConvertPage.tsx
++++ b/src/pages/ConvertPage.tsx
+@@ -18,11 +18,15 @@ import PendingVideoList from "../components/PendingVideoList";
+ import VideoPreview from "../components/VideoPreview";
+ import SizeSettings from "../components/SizeSettings";
+ import RenderSettings from "../components/RenderSettings";
++import ColorAdjustPanel from "../components/ColorAdjustPanel";
+ import OutputSettings from "../components/OutputSettings";
+ import SplitConvertButton from "../components/SplitConvertButton";
+ import {
++  cloneColor,
++  defaultColorAdjustments,
+   defaultConversionParams,
+   defaultSavedConversionDefaults,
++  type ColorAdjustments,
+   type ConversionParams,
+   type OutputFormat,
+   type SizeIntentFields,
+@@ -68,6 +72,7 @@ function buildPayloadParams(
+     outputPath: outputPathFor(sourcePath, params, format),
+     outputFormat: format,
+     loop: params.loop,
++    color: params.color ?? cloneColor(defaultColorAdjustments),
+   };
+ }
+ 
+@@ -110,6 +115,7 @@ export default function ConvertPage() {
+       fps: s.defaultConversion.fps,
+       quality: s.defaultConversion.quality,
+       loop: s.defaultConversion.loop,
++      color: cloneColor(s.defaultConversion.color ?? defaultColorAdjustments),
+       outputMode: s.defaultOutputMode,
+       customOutputDir: s.defaultCustomOutputDir,
+     };
+@@ -128,6 +134,7 @@ export default function ConvertPage() {
+       fps: defaultConversion.fps,
+       quality: defaultConversion.quality,
+       loop: defaultConversion.loop,
++      color: cloneColor(defaultConversion.color ?? defaultColorAdjustments),
+     }));
+   }, [settingsLoaded, defaultConversion]);
+ 
+@@ -278,6 +285,7 @@ export default function ConvertPage() {
+         patch.fps !== undefined ||
+         patch.quality !== undefined ||
+         patch.loop !== undefined ||
++        patch.color !== undefined ||
+         patch.outputMode !== undefined ||
+         patch.customOutputDir !== undefined;
+ 
+@@ -287,6 +295,7 @@ export default function ConvertPage() {
+             fps: patch.fps ?? b.fps,
+             quality: patch.quality ?? b.quality,
+             loop: patch.loop ?? b.loop,
++            color: patch.color ? cloneColor(patch.color) : b.color,
+             outputMode: patch.outputMode ?? b.outputMode,
+             customOutputDir:
+               patch.customOutputDir !== undefined ? patch.customOutputDir : b.customOutputDir,
+@@ -438,13 +447,14 @@ export default function ConvertPage() {
+         fps: formParams.fps,
+         quality: formParams.quality,
+         loop: formParams.loop,
++        color: cloneColor(batchParams.color),
+         applySizeToAll,
+         applyTimeToAll,
+       },
+     });
+     setDefaultsSavedHint(true);
+     window.setTimeout(() => setDefaultsSavedHint(false), 2000);
+-  }, [updateSettings, formParams, applySizeToAll, applyTimeToAll]);
++  }, [updateSettings, formParams, batchParams.color, applySizeToAll, applyTimeToAll]);
+ 
+   const handleResetDefaults = useCallback(() => {
+     const d = defaultSavedConversionDefaults;
+@@ -456,6 +466,7 @@ export default function ConvertPage() {
+       fps: d.fps,
+       quality: d.quality,
+       loop: d.loop,
++      color: cloneColor(defaultColorAdjustments),
+     }));
+     videos.forEach((v) => updateVideoParams(v.id, pickSizeIntent(d)));
+     void updateSettings({ defaultConversion: { ...d } });
+@@ -628,9 +639,14 @@ export default function ConvertPage() {
+                     onInPointChange={handleInPointChange}
+                     onOutPointChange={handleOutPointChange}
+                     fps={formParams.fps}
++                    color={batchParams.color}
+                   />
+                 </div>
+                 <div className="flex flex-col gap-2">
++                  <ColorAdjustPanel
++                    color={batchParams.color}
++                    onChange={(color: ColorAdjustments) => handleParamsChange({ color })}
++                  />
+                   <SizeSettings
+                     params={formParams}
+                     sourceWidth={previewVideo?.sourceWidth ?? null}
+diff --git a/src/stores/appSettingsStore.ts b/src/stores/appSettingsStore.ts
+index a7f5876..b29cc92 100644
+--- a/src/stores/appSettingsStore.ts
++++ b/src/stores/appSettingsStore.ts
+@@ -1,4 +1,4 @@
+-import { defaultSavedConversionDefaults, type SavedConversionDefaults } from "../types";
++import { HSL_BANDS, cloneColor, createEmptyHsl, defaultColorAdjustments, defaultSavedConversionDefaults, type ColorAdjustments, type SavedConversionDefaults } from "../types";
+ /** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, closeBehavior, …) — 与后端 AppSettings 端口对齐 */
+ import { create } from "zustand";
+ import { invoke } from "@tauri-apps/api/core";
+@@ -98,6 +98,36 @@ function normalizeCleanupDays(v: number | undefined): number {
+   return 7;
+ }
+ 
++function clampColor(v: unknown, min: number, max: number): number {
++  if (typeof v !== "number" || Number.isNaN(v)) return 0;
++  return Math.round(Math.max(min, Math.min(max, v)));
++}
++
++function normalizeColorAdjustments(
++  v: Partial<ColorAdjustments> | null | undefined,
++): ColorAdjustments {
++  const hsl = createEmptyHsl();
++  if (!v || typeof v !== "object") return cloneColor(defaultColorAdjustments);
++  if (v.hsl && typeof v.hsl === "object") {
++    for (const { key } of HSL_BANDS) {
++      const b = v.hsl[key];
++      if (b && typeof b === "object") {
++        hsl[key] = {
++          h: clampColor(b.h, -100, 100),
++          s: clampColor(b.s, -100, 100),
++          l: clampColor(b.l, -100, 100),
++        };
++      }
++    }
++  }
++  return {
++    contrast: clampColor(v.contrast, -100, 100),
++    saturation: clampColor(v.saturation, -100, 100),
++    blackLevel: clampColor(v.blackLevel, 0, 100),
++    hsl,
++  };
++}
++
+ function normalizeDefaultConversion(
+   v: Partial<SavedConversionDefaults> | null | undefined,
+ ): SavedConversionDefaults {
+@@ -114,6 +144,7 @@ function normalizeDefaultConversion(
+     loop: typeof v.loop === "boolean" ? v.loop : d.loop,
+     applySizeToAll: typeof v.applySizeToAll === "boolean" ? v.applySizeToAll : d.applySizeToAll,
+     applyTimeToAll: typeof v.applyTimeToAll === "boolean" ? v.applyTimeToAll : d.applyTimeToAll,
++    color: normalizeColorAdjustments(v.color),
+   };
+ }
+ 
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 5418d7c..86e078c 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -2,6 +2,158 @@
+ 
+ export type OutputFormat = "gif" | "webp";
+ 
++export type HslBandKey =
++  | "red"
++  | "orange"
++  | "yellow"
++  | "green"
++  | "cyan"
++  | "blue"
++  | "purple"
++  | "magenta";
++
++export interface HslBandAdjust {
++  h: number;
++  s: number;
++  l: number;
++}
++
++export type HslAdjustments = Record<HslBandKey, HslBandAdjust>;
++
++export interface ColorAdjustments {
++  contrast: number;
++  saturation: number;
++  blackLevel: number;
++  hsl: HslAdjustments;
++}
++
++export const HSL_BANDS: { key: HslBandKey; label: string; color: string }[] = [
++  { key: "red", label: "红", color: "#ef4444" },
++  { key: "orange", label: "橙", color: "#f97316" },
++  { key: "yellow", label: "黄", color: "#eab308" },
++  { key: "green", label: "绿", color: "#22c55e" },
++  { key: "cyan", label: "青", color: "#06b6d4" },
++  { key: "blue", label: "蓝", color: "#3b82f6" },
++  { key: "purple", label: "紫", color: "#8b5cf6" },
++  { key: "magenta", label: "洋红", color: "#ec4899" },
++];
++
++export function createEmptyHsl(): HslAdjustments {
++  return {
++    red: { h: 0, s: 0, l: 0 },
++    orange: { h: 0, s: 0, l: 0 },
++    yellow: { h: 0, s: 0, l: 0 },
++    green: { h: 0, s: 0, l: 0 },
++    cyan: { h: 0, s: 0, l: 0 },
++    blue: { h: 0, s: 0, l: 0 },
++    purple: { h: 0, s: 0, l: 0 },
++    magenta: { h: 0, s: 0, l: 0 },
++  };
++}
++
++export function cloneColor(c: ColorAdjustments): ColorAdjustments {
++  return {
++    contrast: c.contrast,
++    saturation: c.saturation,
++    blackLevel: c.blackLevel,
++    hsl: {
++      red: { ...c.hsl.red },
++      orange: { ...c.hsl.orange },
++      yellow: { ...c.hsl.yellow },
++      green: { ...c.hsl.green },
++      cyan: { ...c.hsl.cyan },
++      blue: { ...c.hsl.blue },
++      purple: { ...c.hsl.purple },
++      magenta: { ...c.hsl.magenta },
++    },
++  };
++}
++
++export const defaultColorAdjustments: ColorAdjustments = {
++  contrast: 0,
++  saturation: 0,
++  blackLevel: 0,
++  hsl: createEmptyHsl(),
++};
++
++export interface ColorPresetItem {
++  id: string;
++  label: string;
++  values: ColorAdjustments;
++}
++
++export const COLOR_PRESETS: ColorPresetItem[] = [
++  { id: "original", label: "原色", values: cloneColor(defaultColorAdjustments) },
++  {
++    id: "sticker",
++    label: "表情包通透",
++    values: {
++      contrast: 18,
++      saturation: 18,
++      blackLevel: 20,
++      hsl: {
++        ...createEmptyHsl(),
++        red: { h: 0, s: 25, l: 8 },
++        orange: { h: 0, s: 10, l: 12 },
++        yellow: { h: 0, s: -12, l: 10 },
++      },
++    },
++  },
++  {
++    id: "vivid",
++    label: "鲜艳增强",
++    values: {
++      contrast: 15,
++      saturation: 40,
++      blackLevel: 10,
++      hsl: {
++        ...createEmptyHsl(),
++        blue: { h: 0, s: 25, l: 0 },
++        green: { h: 0, s: 20, l: 0 },
++        cyan: { h: 0, s: 20, l: 0 },
++      },
++    },
++  },
++  {
++    id: "cool",
++    label: "清凉青调",
++    values: {
++      contrast: 10,
++      saturation: 10,
++      blackLevel: 8,
++      hsl: {
++        ...createEmptyHsl(),
++        yellow: { h: 0, s: -35, l: 5 },
++        cyan: { h: 0, s: 40, l: 8 },
++        blue: { h: -10, s: 25, l: 0 },
++      },
++    },
++  },
++  {
++    id: "bw",
++    label: "黑白高反差",
++    values: {
++      contrast: 38,
++      saturation: -100,
++      blackLevel: 28,
++      hsl: createEmptyHsl(),
++    },
++  },
++];
++
++export function hasHslAdjust(c: ColorAdjustments | null | undefined): boolean {
++  if (!c?.hsl) return false;
++  return HSL_BANDS.some(({ key }) => {
++    const b = c.hsl[key];
++    return b && (b.h !== 0 || b.s !== 0 || b.l !== 0);
++  });
++}
++
++export function isDefaultColor(c: ColorAdjustments | null | undefined): boolean {
++  if (!c) return true;
++  return c.contrast === 0 && c.saturation === 0 && c.blackLevel === 0 && !hasHslAdjust(c);
++}
++
+ export interface PendingVideo {
+   id: string;
+   sourcePath: string;
+@@ -34,6 +186,7 @@ export interface ConversionParams {
+   outPointSeconds: number;
+   /** 任务快照用；表单侧通常取自 AppSettings.defaultOutputFormat */
+   outputFormat?: OutputFormat;
++  color?: ColorAdjustments;
+ }
+ 
+ export type SizeIntentFields = Pick<
+@@ -52,6 +205,7 @@ export interface SavedConversionDefaults {
+   loop: boolean;
+   applySizeToAll: boolean;
+   applyTimeToAll: boolean;
++  color?: ColorAdjustments;
+ }
+ 
+ export const defaultSavedConversionDefaults: SavedConversionDefaults = {
+@@ -65,6 +219,7 @@ export const defaultSavedConversionDefaults: SavedConversionDefaults = {
+   loop: true,
+   applySizeToAll: true,
+   applyTimeToAll: false,
++  color: cloneColor(defaultColorAdjustments),
+ };
+ 
+ export const defaultConversionParams: ConversionParams = {
+@@ -82,4 +237,5 @@ export const defaultConversionParams: ConversionParams = {
+   inPointSeconds: 0,
+   outPointSeconds: 60,
+   outputFormat: "gif",
++  color: cloneColor(defaultColorAdjustments),
+ };

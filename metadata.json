@@ -1,0 +1,6 @@
+{
+  "name": "GIFlow 自定义默认版",
+  "description": "GIFlow 视频转 GIF 工具：默认 240×240、质量 40%、尺寸应用到全部视频，支持配置保存持久化，并附带 greatlam/giflow 仓库完整源码补丁。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

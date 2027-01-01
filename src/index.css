@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --primary-color: #00a1d6;
+    --primary-hover: #0091c2;
+    --primary-soft: #e6f5fb;
+    --primary-text: #ffffff;
+    --bg-color: #ffffff;
+    --sidebar-color: #f7f8fa;
+    --content-color: #1a1a1a;
+    --desc-color: #8c939d;
+    --split-color: #e4e7ec;
+    --block-color: #f3f4f6;
+    --card-color: #ffffff;
+    --card-hover: #f9fafb;
+    --input-bg: #f3f4f6;
+    --button-color: #f4f5f7;
+    --scroller-color: rgba(0, 161, 214, 0.45);
+  }
+
+  .dark {
+    --primary-color: #00a1d6;
+    --primary-hover: #1ab1e2;
+    --primary-soft: rgba(0, 161, 214, 0.16);
+    --primary-text: #f3f4f6;
+    --bg-color: #16181d;
+    --sidebar-color: #1d2026;
+    --content-color: #e9ecf0;
+    --desc-color: #9ca3af;
+    --split-color: rgba(255, 255, 255, 0.1);
+    --block-color: rgba(255, 255, 255, 0.06);
+    --card-color: #1e2128;
+    --card-hover: #252932;
+    --input-bg: rgba(255, 255, 255, 0.08);
+    --button-color: rgba(255, 255, 255, 0.08);
+    --scroller-color: rgba(0, 161, 214, 0.5);
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background-color: var(--bg-color);
+    color: var(--content-color);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Custom thin scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scroller-color);
+    border-radius: 9999px;
+  }
+
+  /* Range slider styling matching GIFlow desktop */
+  input[type="range"].giflow-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--split-color);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"].giflow-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: var(--primary-color);
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+  input[type="range"].giflow-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: none;
+    border-radius: 9999px;
+    background: var(--primary-color);
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+}
