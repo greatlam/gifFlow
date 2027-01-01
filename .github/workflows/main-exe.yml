@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release 版本标签（例如 v0.3.2）"
         type: string
-        default: "v0.3.2"
+        default: "v0.3.1"
   push:
     tags: ["v*"]
 
@@ -42,17 +42,16 @@ jobs:
         shell: bash
         run: |
           cd desktop
-          if [ -f "../web/public/giflow-color-adjust.patch" ]; then
-            git apply --check ../web/public/giflow-color-adjust.patch && git apply ../web/public/giflow-color-adjust.patch
-          fi
-          node -e "const fs=require('fs'),p='src-tauri/tauri.conf.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.active=false;delete c.bundle.resources;fs.writeFileSync(p,JSON.stringify(c,null,2));"
+          git apply --check ../web/public/giflow-color-adjust.patch
+          git apply ../web/public/giflow-color-adjust.patch
 
       - name: Install & build giflow.exe
         shell: bash
         run: |
           cd desktop
-          pnpm install
-          pnpm exec tauri build --no-bundle
+          pnpm install --frozen-lockfile
+          printf '%s\n' '{"bundle":{"active":false,"resources":[]}}' > tauri-ci-override.json
+          pnpm exec tauri build --no-bundle --config tauri-ci-override.json
 
       - name: Upload giflow.exe artifact
         uses: actions/upload-artifact@v4

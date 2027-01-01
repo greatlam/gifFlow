@@ -58,6 +58,8 @@ git commit -m "add color adjustments and ffmpeg filters"
 git push
 ```
 
+Windows 桌面 EXE 可在本仓库 GitHub Actions 的 **Build & Release giflow.exe** 工作流中手动触发；构建成功后会将 `giflow.exe` 发布到对应的 GitHub Release。
+
 ## 快捷键
 
 | 按键 | 功能 |
