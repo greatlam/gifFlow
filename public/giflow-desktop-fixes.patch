@@ -97,7 +97,7 @@ diff --git a/src/pages/ConvertPage.tsx b/src/pages/ConvertPage.tsx
 index c8a34c3..21e6d95 100644
 --- a/src/pages/ConvertPage.tsx
 +++ b/src/pages/ConvertPage.tsx
-@@ -8,7 +8,6 @@ import {
+@@ -8,6 +8,5 @@ import {
    usePendingVideosStore,
 -  useCurrentPageStore,
    useTasksStore,
